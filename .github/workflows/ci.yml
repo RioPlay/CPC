@@ -38,8 +38,14 @@ jobs:
         run: python tests/test_basic.py
       - name: Payload-first headers and integrity warnings
         run: python tests/test_headers.py
+      - name: Self-bootstrapping capsules and CLI safety regressions
+        run: python tests/test_bootstrap.py
+      - name: Compare and unified diff regressions
+        run: python tests/test_compare.py
       - name: Release content verification regressions
         run: python tests/test_build_capsule.py
+      - name: Installer update and command selection regressions
+        run: python tests/test_install.py
       - name: CLI smoke test
         run: python bin/cpc.py --version
       - name: Verify bundled capsules

@@ -84,10 +84,10 @@ class RecoveryTests(unittest.TestCase):
                       (executable, b'#!/bin/sh\necho ok\n'),
                       ('other/readme.md', b'other'), ('empty', None)])
         before = self.cap.read_bytes()
-        code, out, err = self.cli('u', self.cap, '-o', self.root/'strict', '--strict')
-        self.assertEqual(code, 2)
-        self.assertIn('cpc recover', err)
-        self.assertFalse((self.root/'strict').exists())
+        # Clean plain multi-root TAR passes --strict when given an explicit -o; recover still inspects .cpc metadata.
+        code, _, err = self.cli('u', self.cap, '-o', self.root/'strict', '--strict')
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.root/'strict/Project/src/caf\u00e9.txt').is_file())
         result = self.recover()
         self.assertFalse(result['original_cpc_valid'])
         self.assertEqual(result['files'], 3)

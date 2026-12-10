@@ -1,6 +1,6 @@
 # CPC - Compact Project Capsule
 
-CPC packages a project into a self-describing `.cpc.md` file for transfer through chat and LLM interfaces. Its header tells a receiver how to recover the files without having CPC installed. TAR and XZ provide the archive and compression; the Markdown carrier and decoding recipe provide the chat transport.
+CPC packs selected files and folders into one `.cpc.md` attachment. Think of it as a ZIP-style archive for chat. The header declares the Base64, XZ and TAR decoding steps. For a fresh sandbox, send the intact capsule with the [standalone receiver](bin/cpc.py), which runs on Python without installation.
 
 It preserves file contents byte for byte and uses Python's standard library. Unlike repo-to-prompt flatteners, CPC restores a working tree on disk so the model can open selected files; the two approaches are complementary. CPC does not increase a model's context window.
 
@@ -41,6 +41,10 @@ On Linux or macOS:
 
 Add the directory printed by the installer to your `PATH` if needed. You can then use `cpc` from any folder.
 
+Re-running the installer updates the copy in that installation directory. It prints the source path, installed version and SHA256 fingerprint, and warns if PATH selects a different `cpc`. It does not change PATH or overwrite other installations. To update a custom location, pass `--prefix /path/to/bin` to `install.sh` (or use `python bootstrap.py --prefix /path/to/bin`). The install wrappers also forward `--uninstall` to remove the selected installation.
+
+On Linux/macOS, run `hash -r; type cpc` in your current shell after installing to clear a cached command path and check for an alias, function or older copy. In PowerShell, use `Get-Command cpc -All`. An unchanged `cpc --version` alone does not prove an old installation: development fixes can share a release number. Compare the installer's SHA256 with the source and installed `cpc.py` bytes when checking a particular update.
+
 ## Basic workflow
 
 Use `cpc <object>` for automatic handling:
@@ -79,6 +83,16 @@ After editing the restored files, create a new capsule:
 cpc r recovered/Project/ -o Project-updated.cpc.md
 ```
 
+### Self-bootstrapping capsules (`-B` / `--bootstrap`)
+
+To send a single `.cpc.md` into a fresh chat sandbox that has never seen CPC (without uploading `bin/cpc.py` separately), add `-B` (or `--bootstrap`), with an optional `--note`:
+
+```bash
+cpc p Project/ -o Project.cpc.md -B --note "Q4 review draft"
+```
+
+This prepends a compact (~6 KB) `<!-- CPC-BOOTSTRAP v1 -->` header with a readable file summary, quickstart commands (including a one-line Python extractor), and an embedded stdlib-only `cpc_mini.py` (`v`, `l`, `u`, `p`). When the receiving environment repacks with `cpc_mini.py p`, the returned capsule automatically re-emits the same self-bootstrapping header, and full `cpc v --strict` / `cpc u --strict` validate it as a first-class `CPC PASS` with zero warnings (even without internal `.cpc/` records; `.cpc/` metadata is audited whenever present).
+
 For a chat handoff of CPC itself, download [CPC.cpc.md](https://github.com/RioPlay/CPC/raw/refs/heads/main/CPC.cpc.md).
 
 ### Recover CPC without installing it
@@ -108,7 +122,7 @@ A bare v1 capsule does not include a readable recovery program outside its compr
 | `cpc v <capsule>` | Verify integrity and archive structure |
 | `cpc l <capsule>` | List contents |
 | `cpc i <capsule>` | Inspect metadata |
-| `cpc c <capsule> <path>` | Compare with local files |
+| `cpc c <left> <right> [--diff]` | Compare capsule vs local folder (either order) or capsule vs capsule, with optional unified text diffs |
 | `cpc x <capsule> <member>` | Extract selected content |
 | `cpc n <capsule> <name>` | Rename the logical root |
 | `cpc export <source-or-capsule> -o <directory>` | Export one capsule or a size-limited paired set |
@@ -123,7 +137,7 @@ Repack generates a fresh, strictly verified capsule from the current tree. It us
 
 Normal `u` and `v` decode exactly one payload between `<CPC>` and `</CPC>`. A missing, malformed or invented header does not block restoration when the Base64, complete single XZ stream and complete safe TAR are valid. Markdown titles/fences, leading blank lines and a UTF-8 BOM are tolerated outside the block. Missing, ambiguous or mismatched header hashes produce warnings, including with `-q`. `v` reports `integrity=verified|unverified|mismatch` separately from `metadata=verified|unverified`; unverified/mismatched input is reported as **RESTORABLE**, and unpack as **RESTORED**, rather than an integrity **PASS**. A matching hash is consistency with a supplied digest, not authentication or proof of source completeness.
 
-Custom CPC state and manifests are also optional for basic restoration. Missing, malformed or stale metadata produces a warning; the reader uses actual archive paths instead. Use `cpc v capsule.cpc.md --strict` or `cpc u capsule.cpc.md --strict` to require the canonical v1 header, a matching compressed-payload SHA-256 before decompression, and the full metadata audit. The reference packer always emits and strictly verifies canonical complete metadata, so its output remains readable by older CPC readers. Older readers may reject noncanonical input accepted by this broader reader profile. Ambiguous blocks, invalid Base64, incomplete/extra XZ streams, unsafe TARs and resource-limit violations remain errors in every mode.
+Custom CPC state and manifests are optional for basic restoration. Missing, malformed or stale metadata produces a warning; the reader uses actual archive paths instead. Use `cpc v capsule.cpc.md --strict` or `cpc u capsule.cpc.md --strict` to require the canonical v1 envelope, including a lowercase digest and no surrounding prose, plus a matching compressed-payload hash and full metadata audit. Writers emit this form. A well-formed declaration of an unsupported wire version fails in both modes, as do ambiguous blocks, invalid Base64, incomplete or extra XZ streams, unsafe TARs and resource-limit violations.
 
 Automatic handling never silently packs a file named `.cpc.md` into another `.cpc.md`: it attempts restoration and reports the actual decoding failure. For other filenames, content detection examines the first 64 KiB; use `cpc u <file>` explicitly if an unusually long preamble prevents automatic recognition. Headers never supply extraction paths. Review warnings before using recovered work; repacking creates a new strictly verified capsule, not retroactive verification of the incoming data.
 
@@ -138,7 +152,7 @@ cpc u updated.cpc.md -o C:\Work -f
 cpc u updated.cpc.md -o C:\Work -b
 ```
 
-To replace the archived `Project/` instead, add `--original-root`. `cpc c <capsule> <folder>` compares project-relative contents, so an outer folder rename does not report every file as changed. Repacking records the current folder name in the new capsule.
+To replace the archived `Project/` instead, add `--original-root`. `cpc c <capsule> <folder>` compares project-relative contents. Repacking records the current folder name as the archive root, which can change the content ID even after `CPC EQUAL`.
 
 Choose one: `-f` replaces; `-b` saves the old tree as `.bak`, `.bak1`, etc. Without either flag an existing destination is protected. Extraction is staged before replacement, and publication failure attempts to restore the previous tree. For multi-root archives the same flags affect the entire explicit `-o` directory. Hash mismatches, unsafe/ambiguous paths, unsupported types and resource violations remain errors, never metadata warnings.
 
@@ -158,7 +172,7 @@ cpc v repaired.cpc.md
 
 `recover` requires a new destination and never replaces the input or an existing project. It preserves all archived user paths under `recovered-return/files/`, including multiple top-level folders, and creates missing parent directories. It does not guess or strip a logical root. The original `.cpc` entries are retained byte-for-byte under `recovered-return/metadata/.cpc/` as evidence, separate from the recovered files. `recovery.json` records the outer hash, first CPC validation failure, counts, timestamp policy, and limitations. Recovery reports **CPC RECOVERED**, not **CPC PASS**; warnings remain visible with `-q`.
 
-Fresh adjacent workspace state supports repacking `files/`, carrying TAR executable bits across Windows. It uses the archive profile; normal `.cpcignore` rules still apply during repack, so review exclusions. Recovery preserves recorded TAR modification times by default when CPC metadata cannot be verified. Implicit directories receive new dates. For unsupported or malformed dates, explicitly use `--normalize-times`. Valid original metadata can select its existing normalized timestamp policy, but defective metadata never supplies workspace paths or settings.
+Fresh adjacent workspace state supports repacking `files/` and carrying TAR executable bits across Windows. This state selects the archive profile, which skips `.cpcignore` and the built-in chat exclusions. When CPC metadata cannot be verified, recovery uses recorded TAR dates unless all user-member dates are zero, in which case it uses fresh filesystem dates by default. Use `--preserve-times` to keep those zeros or `--normalize-times` if the recorded dates are unsupported. Implicit directories receive fresh dates.
 
 Recovery requires exactly one marker-delimited payload, valid Base64, a complete single XZ stream, and a complete safe TAR. Header/hash problems produce warnings and are recorded in `recovery.json`, including whether an outer hash was actually verified. It keeps all size/metadata/member limits and rejects unsafe paths, links, duplicate members, case collisions (including implied parents), file/directory conflicts, truncated members, and nonzero data after the TAR terminator. A stale inner file hash is recorded as a metadata failure; it is not evidence that the recovered file is correct. Recovery cannot prove original completeness or recreate files, dates, permissions, or policies that were never recorded. Repacking creates a new valid capsule from the recovered contents, not retroactive validation of the original.
 
@@ -257,6 +271,8 @@ These are documentation findings, not live upload/restore tests; plan and usage 
 ### File selection
 
 The default chat profile skips common generated files such as `.git/` and `__pycache__/`, and applies patterns in the project's `.cpcignore`.
+
+Unpack restores every archived file by default. Repack applies the saved profile if the workspace has state and uses the chat profile otherwise. To carry an archive-mode selection through an unpack and repack, unpack with `--state`, or explicitly pack the restored folder with `cpc p restored/Project -a`.
 
 - `-a` uses archive mode, including supported files without automatic chat exclusions or `.cpcignore` filtering.
 - `--include GLOB` overrides automatic exclusions and `.cpcignore`.

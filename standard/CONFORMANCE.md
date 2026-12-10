@@ -1,10 +1,10 @@
 # CPC Conformance Requirements
 
-## Reader MUST
-- validate CPC by payload content; capsule-shaped filenames indicate restore intent, never automatic repacking;
-- parse exactly one CPC block;
+## Canonical interchange reader MUST
+- require the v1 envelope in [§3.2](SPEC.md#32-reader-acceptance);
+- parse exactly one CPC block and reject explicit unsupported wire versions;
 - strict-decode Base64 after removing allowed whitespace;
-- compute payload SHA-256 and truthfully report verified, unverified or mismatched sender integrity;
+- require a matching payload SHA-256 before decompressing;
 - decompress XZ/LZMA2;
 - parse TAR;
 - validate all member paths before publication;
@@ -13,6 +13,7 @@
 - enforce resource ceilings;
 - recover exact regular-file bytes;
 - preserve empty directories where represented;
+- verify the internal state and manifest;
 - fail closed.
 
 ## Writer MUST
@@ -32,18 +33,17 @@
 - atomically publish where practical;
 - refuse silent overwrite;
 - repack a fresh archive;
-- preserve content ID for unchanged represented content;
+- preserve content ID when repack preserves archived paths, types, executable flags and file bytes;
 - compare actual filesystem bytes/types against capsule state;
 - work without a sidecar, with optional state for settings the filesystem cannot retain.
 
-Basic readers MUST retain transport and archive-safety checks while treating
-headers, supplied hashes and custom CPC metadata as advisory. They MUST warn
-when a header is absent/nonstandard, a hash is missing/ambiguous/mismatched, or an audit fails and MUST
-NOT let unverified state control extraction paths. Full-audit readers additionally
-require a canonical header, matching compressed hash before decompression,
-and the internal state and manifest. Reference writers still emit and
-strictly verify full-profile output. A matching hash does not establish that
-the sender selected every intended file or authenticate the sender.
+## Optional basic restoration
+
+Basic readers MUST retain transport, version, and archive-safety checks.
+They MUST report an envelope problem, a missing, ambiguous or mismatched
+hash, and any metadata audit failure. They MUST keep unverified state from
+controlling extraction paths. A matching hash establishes payload consistency
+with the supplied digest. See the [shared acceptance cases](TEST_VECTOR.md).
 
 ## Recommended status vocabulary
 

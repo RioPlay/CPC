@@ -35,6 +35,12 @@ Thumbs.db
 *.swo
 *~
 
+# Local agent session scratch (session.md stays trackable)
+/.agent/__pycache__/
+/.agent/*.log
+/.agent/*.err
+/.agent/*.pid
+
 # Test output and local experiments (test source stays tracked)
 .coverage
 .coverage.*

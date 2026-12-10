@@ -59,11 +59,12 @@ and unverified state MUST NOT control the extraction layout. Archive paths remai
 authoritative. Missing explicit parent directories may be created; ambiguous,
 unsafe or conflicting paths remain errors.
 
-The **full metadata audit** additionally requires the canonical v1 header and a
-matching compressed hash before decompression, and enforces the internal state, manifest
+The **canonical interchange reader** additionally requires the v1 envelope
+defined below and a matching compressed hash before decompression. It enforces
+the internal state, manifest
 and per-file consistency requirements below. The reference CLI exposes this as
 `u --strict` and `v --strict`. The reference writer continues to generate and
-verify full-profile capsules, preserving compatibility with older readers.
+verify canonical interchange capsules, preserving compatibility with older readers.
 Those readers require metadata and may reject basic-profile input. This change
 broadens the documented reader profile; it does not change the v1 envelope or
 compression chain. Neither profile proves sender identity or source selection
@@ -81,7 +82,7 @@ A canonical CPC capsule has this exact structure:
 
 Where:
 
-- `#CPC` identifies CPC format version 1.
+- `#CPC` identifies the format and the next field identifies wire version `1`.
 - `b64>xz>tar` declares the decoding chain.
 - `PAYLOAD_SHA256` is lowercase hexadecimal SHA-256 of the decoded XZ byte stream.
 - `<CPC>` and `</CPC>` delimit the Base64 payload.
@@ -101,17 +102,36 @@ Canonical emitters MUST:
 
 Canonical emitters MUST NOT add code fences around the payload.
 
-### 3.2 Tolerant parsing
+### 3.2 Reader acceptance
 
-Readers MAY accept CRLF line endings and arbitrary ASCII whitespace inside the Base64 block. Basic readers also tolerate a UTF-8 BOM and bounded Markdown/text preambles and epilogues. The reference caps each preamble/epilogue at 16 MiB and still counts every byte toward the carrier ceiling. Supplementary text is never executable control data.
+The canonical interchange reader MUST require the exact first header line
+with a lowercase digest, an opening marker on the next line, a payload
+delimited by line breaks, and a closing marker followed by one final line
+break. Readers accept LF and CRLF in these positions. Within the
+payload, both reader modes remove ASCII space, tab, CR, LF, vertical tab and
+form feed before strict Base64 decoding. Emitters use the canonical formatting
+in §3.1. Basic readers tolerate a UTF-8 BOM, uppercase digests and
+bounded Markdown/text preambles and epilogues. The reference caps each
+preamble/epilogue at 16 MiB and counts every byte toward the carrier ceiling.
+Supplementary text is never executable control data.
 
 Readers MUST reject:
 
 - zero CPC blocks;
-- more than one complete CPC block;
+- nested, duplicate or unmatched CPC markers;
 - malformed Base64, incomplete/extra compressed streams, unsafe archives or resource-limit violations.
 
-Strict readers additionally reject unknown format versions/recipes, invalid headers and payload hash mismatches. Basic readers warn and derive the actual Base64/XZ/TAR contents instead of relying on the descriptive recipe. They do not attempt alternative compression codecs or invent missing payload bytes.
+A preamble line declaring `#CPC|<decimal-version>|<recipe-token>|<64 hex digits>`
+with a version other than the exact token `1` MUST fail in both modes.
+The recipe token is nonempty and contains no whitespace or pipe. The basic
+reader recognizes this declaration with optional spaces or tabs around it and
+an optional trailing CR. An incomplete or improvised line is advisory only
+in basic mode. The canonical reader also rejects an unsupported recipe or a
+missing or mismatched digest. Basic mode always uses Base64, XZ and TAR and
+reports integrity against the one distinct 64-hex claim it finds in the
+preamble, ignoring letter case. Claims must be bounded by non-ASCII-alphanumeric
+characters or the preamble boundaries. Multiple distinct claims leave
+integrity unverified.
 
 ---
 
@@ -181,7 +201,13 @@ The reference packer defaults to `balanced`; `--preset 9` and `-m` explicitly se
 
 ## 6. TAR representation
 
-The XZ stream decompresses to a POSIX/PAX-compatible TAR archive.
+The XZ stream decompresses to a POSIX TAR archive. Canonical writers use
+USTAR-compatible headers with POSIX PAX extensions for long paths and fractional
+timestamps. The reference reader also recognizes bounded global PAX records and
+GNU long-name records for compatible input. Validate the resolved member name,
+type and size after applying extensions. Sparse files are unsupported. A complete
+archive ends with at least two zero-filled 512-byte blocks; any further padding
+is zero-filled and the archive length is a multiple of 512 bytes.
 
 CPC uses TAR because it provides a mature representation of files/directories while keeping the decoder small.
 
@@ -238,6 +264,8 @@ Canonical members MUST be sorted by normalized archive path encoded as UTF-8 byt
 
 CPC-reserved metadata members MAY precede user members if their order is fixed by the implementation profile.
 
+Readers validate paths and manifest membership independent of TAR member order.
+
 ---
 
 ## 7. Paths
@@ -248,6 +276,7 @@ Archive member paths MUST:
 - use `/` separators;
 - contain no NUL;
 - contain no `.` or `..` path components;
+- contain no empty components or components ending in a space or dot;
 - not begin with `/`;
 - not use Windows drive prefixes;
 - not use UNC prefixes;
@@ -268,6 +297,11 @@ foo.txt
 ```
 
 and fail rather than choose one.
+
+Compare paths and their implied parent directories using Unicode default case
+folding. The reference reader keeps the original Unicode spelling and applies
+no Unicode normalization. Ignore trailing slashes on directory entries before
+comparing names. Duplicate entries and file/directory conflicts fail.
 
 ### 7.2 Windows reserved names
 
@@ -306,13 +340,14 @@ Nested ZIP, PDF, APK, JAR, database, media, firmware, and unknown file types are
 
 ## 9. Reserved CPC metadata namespace
 
-The recommended metadata namespace is:
+The reserved metadata namespace is:
 
 ```text
 .cpc/
 ```
 
-Recommended members:
+The canonical interchange profile requires these two regular-file members.
+Basic restoration treats their consistency as advisory:
 
 ```text
 .cpc/state
@@ -323,7 +358,7 @@ A source tree containing a conflicting top-level `.cpc/` MUST cause packing to f
 
 ### 9.1 `.cpc/state`
 
-Recommended compact UTF-8 line format:
+Canonical writers use UTF-8 `key=value` lines:
 
 ```text
 v=1
@@ -334,11 +369,14 @@ codec=xz
 mtime=preserve|normalize
 ```
 
-Unknown keys SHOULD be ignored by tolerant readers but preserved by repackers when feasible.
+The audit requires a portable, single-component `root` naming a represented
+member. Every user member must be at or under this root. The `mtime` policy
+is checked as in §6.2, including the legacy default when absent. The other fields describe writer policy;
+TAR records determine the actual types and file contents.
 
 ### 9.2 `.cpc/manifest`
 
-Recommended line-oriented representation:
+Canonical writers use this tab-separated UTF-8 representation:
 
 ```text
 <type>\t<size>\t<exec>\t<sha256-or-->\t<path>
@@ -351,7 +389,10 @@ f	18	0	2696618f...	demo/src/hello.py
 d	0	1	-	demo/src
 ```
 
-The manifest exists primarily for compare/repack diagnostics and per-file verification.
+The audit requires one record per explicit user TAR member. It checks paths,
+types, regular-file sizes, executable flags and SHA-256 digests against TAR.
+Directories use size zero and a single hyphen for the digest. Implied
+directories in basic recovery do not require manifest rows.
 
 ---
 
@@ -407,6 +448,10 @@ NUL
 Hash the concatenation with SHA-256.
 
 Directory content length is `0` and contributes no content bytes.
+The type byte is ASCII `f` for a regular file and `d` for a directory.
+Paths include the archived logical root. Canonical writers record executable
+flag `1` for directories. An audited capsule uses its recorded manifest flag
+when calculating the ID. Timestamps and the outer attachment filename are excluded.
 
 This makes identical represented user content retain the same `content_id` even if CPC state/profile metadata changes.
 
@@ -501,7 +546,12 @@ The `mtime` policy is inherited by repack/export when optional state exists, unl
 
 The reference sidecar optionally stores `file_exec` as a JSON object mapping root-relative file paths to booleans (`.` represents a single-file root). Windows repack and compare use these recorded flags for matching paths. POSIX filesystems remain authoritative for executable-bit changes. Older sidecars without this field use the original filesystem-based behavior. The wire format does not change.
 
-Repack of unchanged represented user content MUST preserve `content_id`.
+Repack MUST preserve `content_id` when archived paths, types, executable flags
+and file bytes are unchanged. The reference CLI uses the current folder name as
+the archive root and applies the saved selection profile, or the chat profile
+when state is absent. Either choice can change the represented content.
+`cpc compare` compares entries relative to the project root and can report
+equality even when repacking changes the root and therefore the content ID.
 
 ---
 
@@ -645,7 +695,10 @@ A CPC-aware or CPC-unaware LLM encountering:
 #CPC|1|b64>xz>tar|...
 ```
 
-has enough information to infer the recovery chain.
+can identify the decoding chain. The reference fresh-sandbox workflow supplies
+an intact attachment and the standalone receiver separately. The header
+declares codecs and a digest; the receiver implements archive and resource
+checks.
 
 The CPC standard does not require that an LLM understand the brand/name “CPC” in advance.
 
@@ -673,7 +726,8 @@ Any change that alters how an existing CPC reader must decode or reconstruct con
 
 Selection policies, CLI features, implementation versions, and compression effort MAY evolve without changing `CPC` provided CPC decoding semantics remain compatible.
 
-Unknown format versions MUST fail closed.
+Readers MUST reject explicit unsupported wire-version declarations as defined
+in §3.2.
 
 ---
 
@@ -682,7 +736,8 @@ Unknown format versions MUST fail closed.
 Three useful conformance levels are defined:
 
 ### CPC Reader
-Can parse, verify, validate, and recover CPC.
+Can parse, verify, validate, and recover canonical interchange CPC. Basic
+restoration is an optional compatibility feature.
 
 ### CPC Writer
 Can produce canonical CPC capsules from supported input.
@@ -722,6 +777,18 @@ Each part starts with this exact ASCII line, terminated by LF, immediately follo
 Both hashes are 64 lowercase hexadecimal characters. Decimal fields have the fixed widths shown, padded with leading zeroes. The header is exactly 177 bytes including LF. Indexes start at 1. `set-sha256` hashes the complete original carrier file; `body-sha256` hashes only this part's body. The original capsule's own header continues to hash its decoded XZ payload. Part hashes and set IDs establish integrity, not sender identity.
 
 Canonical part names are `CPC-<first-12-set-hash-chars>.part-0001-of-0003.cpcpart.md`. The complete hash in the header determines membership; the filename prefix is for recognition only. Canonical emitters fill each body up to `cap - 177` bytes, with a possibly shorter final body, and provide `HANDOFF.md` identifying the set and restore procedure.
+
+---
+
+## 25. Optional self-bootstrapping envelope (`<!-- CPC-BOOTSTRAP v1 -->`)
+
+A writer MAY prepend a compact, human- and LLM-readable Markdown preamble before the canonical `#CPC|1|b64>xz>tar|<sha256>` header line to make a single capsule self-unpacking and self-reprovisioning in fresh environments with no prior knowledge of CPC:
+
+- Begins with the exact banner line `<!-- CPC-BOOTSTRAP v1 -->` (LF or CRLF).
+- Includes a summary, contents preview, quickstart instructions, and an embedded Python standard-library micro-tool (`cpc_mini.py`) whose source avoids literal `<CPC>` / `</CPC>` markers and re-emits the same bootstrap preamble when repacking.
+- Ends immediately with the canonical `#CPC|1|b64>xz>tar|<64 lowercase hex chars>\n<CPC>\n<Base64>\n</CPC>\n` block with no trailing bytes after `</CPC>\n`.
+
+Strict and basic readers recognize this envelope as canonical v1. Additionally, a capsule with a verified outer `#CPC|1|b64>xz>tar|<sha256>` hash and valid safe TAR without internal `.cpc/` records is accepted as a first-class valid capsule (`CPC PASS`); if `.cpc/` records are present, they MUST pass full validation under strict mode.
 
 The handoff MUST explain the recipe, required part count and set ID, and how to recover without a preinstalled CPC tool or prior conversation. The reference exporter includes its complete standalone standard-library receiver in a fenced Python block, with commands to save and run it in an isolated Python process. This is the same implementation used for normal validation, not a second relaxed decoder. The guide and all part files MUST fit the configured file-size limit. If the guide cannot fit, export MUST fail without publishing an incomplete or unusable set and SHOULD report the needed size. Single-capsule exports do not acquire an extra guide.
 

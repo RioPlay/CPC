@@ -99,8 +99,13 @@ class HeaderTests(unittest.TestCase):
         self.assertIn('sender integrity is unverified', err)
 
     def test_strict_still_requires_canonical_header_and_matching_hash_before_xz(self):
-        for data, error in [(self.carrier(), 'INVALID_METADATA'),
-                            (self.carrier(b'#CPC|1|b64>xz>tar|'+b'0'*64+b'\n'), 'HASH_MISMATCH')]:
+        for data, error in [
+            (self.carrier(), 'INVALID_METADATA'),
+            (self.canonical.replace(self.digest, self.digest.upper(), 1), 'INVALID_METADATA'),
+            (b'# Project handoff\n\n'+self.canonical, 'INVALID_METADATA'),
+            (self.canonical+b'\nDone.\n', 'INVALID_METADATA'),
+            (self.carrier(b'#CPC|1|b64>xz>tar|'+b'0'*64+b'\n', b'\n'), 'HASH_MISMATCH'),
+        ]:
             self.cap.write_bytes(data)
             with patch.object(cpc, 'decompress_to_file') as decoder:
                 code, _, err = self.cli('u', self.cap, '-o', self.root/'strict', '--strict')
@@ -108,6 +113,17 @@ class HeaderTests(unittest.TestCase):
             self.assertIn(error, err)
             decoder.assert_not_called()
             self.assertFalse((self.root/'strict').exists())
+
+    def test_well_formed_unknown_wire_version_is_rejected_in_both_modes(self):
+        self.cap.write_bytes(self.canonical.replace(b'#CPC|1|', b'#CPC|2|', 1))
+        for flags in ((), ('--strict',)):
+            with self.subTest(flags=flags), patch.object(cpc, 'decompress_to_file') as decoder:
+                destination = self.root/'unsupported'
+                code, _, err = self.cli('u', self.cap, '-o', destination, *flags)
+                self.assertEqual(code, 2, err)
+                self.assertIn('UNSUPPORTED_CPC', err)
+                self.assertFalse(destination.exists())
+                decoder.assert_not_called()
 
     def test_streaming_boundaries_and_ambiguous_hashes(self):
         prefix = b'CPC|1|tar.xz+base64|'+self.digest+b'|123|Original\n'

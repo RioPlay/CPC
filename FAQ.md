@@ -18,8 +18,9 @@ Use `cpc returned.cpc.md` or `cpc u returned.cpc.md`. Basic restoration decodes
 the single block between `<CPC>` and `</CPC>`, warns about missing/nonstandard
 headers or unverified/mismatched hashes, and checks the full archive before
 extracting. It never silently repacks an intended `.cpc.md` input. Unsafe,
-ambiguous, incomplete or undecodable payloads still fail. `--strict` requires
-the canonical header, matching sender hash and complete metadata audit. A
+ambiguous, incomplete or undecodable payloads still fail, as do well-formed
+declarations of unsupported versions. `--strict` requires the canonical
+envelope, matching sender hash and complete metadata audit. A
 subsequent repack makes a new verified capsule, not proof of original integrity.
 
 ## Why XZ/LZMA2?
@@ -32,7 +33,7 @@ It is a mature filesystem container and keeps the decoder small.
 
 ## Why not ZIP?
 
-ZIP is still useful. CPC is optimized for chat transport, self-description, filtering, recovery, and repacking.
+CPC is a ZIP-style archive delivered as a Markdown attachment. The carrier is useful when a chat interface can pass an intact Markdown file to its execution environment. CPC also provides portable path checks and a Python standard-library receiver.
 
 ## Can CPC carry ZIP files?
 
@@ -54,7 +55,7 @@ No. Run `python bin/cpc.py` directly from the downloaded project. Other implemen
 
 ## What if an LLM returns an archive that fails CPC validation?
 
-Ordinary `cpc u` now accepts intact transport archives with defective optional metadata and warns. Use `--strict` to require the full audit, or `cpc recover returned.cpc.md -o new-recovery/` to retain original metadata and a diagnostic report separately. Recovery accepts missing or inconsistent CPC metadata, recreates implied directories, and keeps original paths beneath `new-recovery/files/`. It retains original metadata separately and writes a diagnostic report. It does not bypass unsafe paths, resource ceilings, or outer hash failures. `cpc r new-recovery/files/ -o repaired.cpc.md` creates and verifies fresh metadata from those recovered contents; it cannot prove the original project was complete.
+Ordinary `cpc u` can restore a safe archive with defective optional metadata or a missing or mismatched digest and reports a warning. Use `--strict` to require the full audit, or `cpc recover returned.cpc.md -o new-recovery/` to retain original metadata and a diagnostic report. Recovery keeps archive paths beneath `new-recovery/files/` and still enforces wire-version, archive-safety and resource checks. `cpc r new-recovery/files/ -o repaired.cpc.md` creates and verifies a new capsule from the recovered contents.
 
 ## Who maintains CPC?
 
