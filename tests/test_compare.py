@@ -25,14 +25,14 @@ class CompareTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.orig = self.root / "Project"
         (self.orig / "docs").mkdir(parents=True)
-        (self.orig / "docs" / "brief.md").write_text("# Brief\nLine 1\nLine 2\n", encoding="utf-8", newline="\n")
-        (self.orig / "keep_local.txt").write_text("only local\n", encoding="utf-8", newline="\n")
+        (self.orig / "docs" / "brief.md").write_bytes(b"# Brief\nLine 1\nLine 2\n")
+        (self.orig / "keep_local.txt").write_bytes(b"only local\n")
         (self.orig / "image.bin").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x01\x02")
 
         self.edited = self.root / "Project-edited"
         (self.edited / "docs").mkdir(parents=True)
-        (self.edited / "docs" / "brief.md").write_text("# Brief\nLine 1\nLine 2 updated by AI\n", encoding="utf-8", newline="\n")
-        (self.edited / "docs" / "SUMMARY.md").write_text("# Executive Summary\nCompleted.\n", encoding="utf-8", newline="\n")
+        (self.edited / "docs" / "brief.md").write_bytes(b"# Brief\nLine 1\nLine 2 updated by AI\n")
+        (self.edited / "docs" / "SUMMARY.md").write_bytes(b"# Executive Summary\nCompleted.\n")
         (self.edited / "image.bin").write_bytes(b"\x89PNG\r\n\x1a\n\x00\xff\xfe\xfd")
 
         self.cap_orig = self.root / "Project-v1.cpc.md"

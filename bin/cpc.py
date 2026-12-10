@@ -137,7 +137,7 @@ def pack(src_path, out_path, note=""):
            f"2. Unpack: `python cpc_mini.py u <this.cpc.md> out/`\n"
            f"3. Edit, then repack (auto-reprovisions this header): `python cpc_mini.py p out/{root} returned.cpc.md`\n"
            f"Do not paste raw Base64 into chat; attach the `.cpc.md` file directly.\n\n{F}python\n{self_src}\n{F}\n\n")
-    pathlib.Path(out_path).write_text(f"{pre}#CPC|1|b64>xz>tar|{h}\n{S}\n{base64.b64encode(xz).decode('ascii')}\n{E}\n", encoding="utf-8", newline="\n")
+    pathlib.Path(out_path).write_bytes(f"{pre}#CPC|1|b64>xz>tar|{h}\n{S}\n{base64.b64encode(xz).decode('ascii')}\n{E}\n".encode("utf-8"))
     print(f"CPC OK packed {len(files)} files -> {out_path}")
 
 if __name__ == "__main__":
