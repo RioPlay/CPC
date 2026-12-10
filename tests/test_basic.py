@@ -67,7 +67,7 @@ class BasicTests(unittest.TestCase):
         self.archive([('Project/src/main.py', b'print(1)\n'), ('Project/empty', None)])
         code, _, warning = self.cli('u', self.cap, '-o', self.root/'work', '-q')
         self.assertEqual(code, 0, warning)
-        self.assertIn('optional metadata audit failed', warning)
+        self.assertEqual(warning, '')
         tree = self.root/'work/return'
         self.assertEqual(list((self.root/'work').iterdir()), [tree])
         self.assertTrue((tree/'empty').is_dir())
@@ -84,7 +84,14 @@ class BasicTests(unittest.TestCase):
         self.assertFalse((self.root/'next/.updated.cpc-state').exists())
 
     def test_strict_is_optional_and_reported(self):
+        # Clean plain TAR+XZ+Base64 with matching header hash is first-class CPC PASS.
         self.archive([('P/a', b'a')])
+        code, out, err = self.cli('v', self.cap, '--strict')
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, '')
+        self.assertIn('CPC PASS', out)
+        # Defective/corrupt .cpc metadata still fails --strict while basic mode warns and restores.
+        self.archive([('P/a', b'a'), ('.cpc/state', b'bad'), ('.cpc/manifest', b'bad')])
         code, out, err = self.cli('v', self.cap)
         self.assertEqual(code, 0, err)
         self.assertIn('metadata=unverified', out)
